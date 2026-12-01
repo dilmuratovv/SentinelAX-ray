@@ -39,7 +39,7 @@ public final class OreLayer {
     private boolean enabled, debug;
     private double revealDistance;
     private int checkTicks, microsPerTick;
-    private long rehideTicks, tick, reveals, rehides, rays, failedInjections;
+    private long rehideTicks, tick, reveals, rehides, rays, failedInjections, sealedCount;
     private Map<Material, Material> ores = new EnumMap<>(Material.class);
 
     public OreLayer(Plugin plugin) { this.plugin = plugin; }
@@ -140,6 +140,19 @@ public final class OreLayer {
         if (v != null) v.dropChunk(OreNms.chunkKey(cx, cz));
     }
 
+    /**
+     * A player placed an ore block (silk-touched ore): it is in their sight by definition and their client already
+     * drew it. Its block update must reach them, or the client's placement is rolled back and the block flickers.
+     */
+    public void placed(Block b, Player placer) {
+        if (!active() || !ores.containsKey(b.getType())) return;
+        OreView v = views.get(placer.getUniqueId());
+        if (v == null || v.bypass) return;
+        long key = OreNms.key(b.getX(), b.getY(), b.getZ());
+        v.markRevealed(key);
+        v.lastSeen.put(key, tick);
+    }
+
     /** A block was broken: hidden ores right next to it may now be in sight of anyone nearby. */
     public void broken(Block b) {
         if (!active()) return;
@@ -173,7 +186,11 @@ public final class OreLayer {
         if (!active()) return;
         tick = now;
         long budget = System.nanoTime() + microsPerTick * 1000L;
-        for (Player p : Bukkit.getOnlinePlayers()) {
+        // the budget is shared: start from a different player every tick so the same ones do not always use it up
+        List<Player> online = new ArrayList<>(Bukkit.getOnlinePlayers());
+        int n = online.size(), first = n == 0 ? 0 : (int) (now % n);
+        for (int i = 0; i < n; i++) {
+            Player p = online.get((first + i) % n);
             OreView v = views.get(p.getUniqueId());
             if (v == null) continue;
             if ((now + p.getEntityId()) % 20 == 0) refresh(p, v);
@@ -187,30 +204,68 @@ public final class OreLayer {
         Location eye = p.getEyeLocation();
         int pcx = eye.getBlockX() >> 4, pcz = eye.getBlockZ() >> 4;
         int reach = (int) Math.ceil(revealDistance / 16.0) + 1;
-        if (rehideTicks > 0) {
-            for (Map.Entry<Long, Set<Long>> e : v.revealed.entrySet()) {
+        if (rehideTicks > 0 && !v.revealed.isEmpty()) {
+            // at most half of what is left, from where the last scan stopped, so many revealed ores cannot starve the rest
+            long rehideBudget = System.nanoTime() + Math.max(0, budget - System.nanoTime()) / 2;
+            List<Long> all = new ArrayList<>();
+            for (Set<Long> set : v.revealed.values()) all.addAll(set);
+            int size = all.size(), start = size == 0 ? 0 : v.rehideCursor % size, done = 0;
+            for (; done < size; done++) {
+                if (System.nanoTime() > rehideBudget) break;
+                long k = all.get((start + done) % size);
+                int x = OreNms.keyX(k), y = OreNms.keyY(k), z = OreNms.keyZ(k);
+                if (visible(p, x, y, z)) { v.lastSeen.put(k, tick); continue; }
+                long seen = v.lastSeen.computeIfAbsent(k, kk -> tick);
+                double dx = x + 0.5 - eye.getX(), dy = y + 0.5 - eye.getY(), dz = z + 0.5 - eye.getZ();
+                if (tick - seen >= rehideTicks && dx * dx + dy * dy + dz * dz > 256) rehide(p, v, k);
+            }
+            v.rehideCursor = size == 0 ? 0 : (start + done) % size;
+        }
+        // Hidden ores near the player, resuming where the last scan ran out of budget (the map always iterates from
+        // the same place, so ores late in it would never be looked at on a busy server).
+        int start = v.scanCursor, index;
+        long here = ((long) pcx << 32) | (pcz & 0xFFFFFFFFL);
+        if (here != v.scanChunk) { v.scanChunk = here; start = 0; }
+        List<Map.Entry<Long, Set<Long>>> near = nearestFirst(v.open, pcx, pcz, reach);
+        for (int pass = 0; pass < 2; pass++) {
+            index = 0;
+            for (Map.Entry<Long, Set<Long>> e : near) {
                 for (Long k : e.getValue().toArray(new Long[0])) {
-                    if (System.nanoTime() > budget) return;
-                    int x = OreNms.keyX(k), y = OreNms.keyY(k), z = OreNms.keyZ(k);
-                    if (visible(p, x, y, z)) { v.lastSeen.put(k, tick); continue; }
-                    long seen = v.lastSeen.computeIfAbsent(k, kk -> tick);
-                    double dx = x + 0.5 - eye.getX(), dy = y + 0.5 - eye.getY(), dz = z + 0.5 - eye.getZ();
-                    if (tick - seen >= rehideTicks && dx * dx + dy * dy + dz * dz > 256) rehide(p, v, k);
+                    boolean early = index++ < start;
+                    if (pass == 0 ? early : !early) continue;
+                    if (v.isSealed(k)) continue;
+                    if (System.nanoTime() > budget) { v.scanCursor = index - 1; return; }
+                    consider(p, v, k);
                 }
             }
+            if (start == 0) break;
         }
-        for (Map.Entry<Long, Set<Long>> e : v.hidden.entrySet()) {
+        v.scanCursor = 0;
+    }
+
+    /**
+     * The chunks within reach, nearest to the player first: what the player can see is usually close, so it is looked
+     * at first when the budget is short (the order is stable while the player stays in the same chunk).
+     */
+    static List<Map.Entry<Long, Set<Long>>> nearestFirst(Map<Long, Set<Long>> byChunk, int pcx, int pcz, int reach) {
+        List<Map.Entry<Long, Set<Long>>> out = new ArrayList<>();
+        for (Map.Entry<Long, Set<Long>> e : byChunk.entrySet()) {
             long ck = e.getKey();
-            if (Math.abs((int) (ck >> 32) - pcx) > reach || Math.abs((int) ck - pcz) > reach) continue;
-            for (Long k : e.getValue().toArray(new Long[0])) {
-                if (System.nanoTime() > budget) return;
-                consider(p, v, k);
-            }
+            int cx = (int) (ck >> 32), cz = (int) ck;
+            if (Math.abs(cx - pcx) <= reach && Math.abs(cz - pcz) <= reach && !e.getValue().isEmpty()) out.add(e);
         }
+        out.sort(java.util.Comparator.<Map.Entry<Long, Set<Long>>>comparingInt(e -> {
+            long ck = e.getKey();
+            int dx = (int) (ck >> 32) - pcx, dz = (int) ck - pcz;
+            return dx * dx + dz * dz;
+        }).thenComparingLong(Map.Entry::getKey));
+        return out;
     }
 
     private void consider(Player p, OreView v, long key) {
-        if (visible(p, OreNms.keyX(key), OreNms.keyY(key), OreNms.keyZ(key))) { sendReal(p, v, key, true); v.lastSeen.put(key, tick); }
+        int s = sight(p, OreNms.keyX(key), OreNms.keyY(key), OreNms.keyZ(key));
+        if (s > 0) { sendReal(p, v, key, true); v.lastSeen.put(key, tick); }
+        else if (s < 0) { v.seal(key); sealedCount++; }
     }
 
     private void sendReal(Player p, OreView v, long key, boolean reveal) {
@@ -233,21 +288,32 @@ public final class OreLayer {
         Material stand = ores.get(b.getType());
         if (stand == null) { v.unhide(key); return; }
         v.hide(key);
+        v.standIns.add(key);
         rehides++;
         p.sendBlockChange(b.getLocation(), stand.createBlockData());
     }
 
     /** Line of sight from the eyes to a point just outside one of the block's exposed faces, within the distance. */
-    boolean visible(Player p, int bx, int by, int bz) {
+    boolean visible(Player p, int bx, int by, int bz) { return sight(p, bx, by, bz) > 0; }
+
+    /** 1: in sight; 0: not in sight now; -1: every face against an opaque block (cannot be seen until one changes). */
+    int sight(Player p, int bx, int by, int bz) {
+        // a block with no open face is sealed wherever the player is (checked first, so far ores get sealed too)
+        WorldOccluder occ = new WorldOccluder(p.getWorld(), occluding);
+        int open = 0;
+        for (int face = 0; face < 6; face++) {
+            int nx = face == 0 ? -1 : face == 1 ? 1 : 0, ny = face == 2 ? -1 : face == 3 ? 1 : 0, nz = face == 4 ? -1 : face == 5 ? 1 : 0;
+            if (!occ.occludes(bx + nx, by + ny, bz + nz)) open |= 1 << face;
+        }
+        if (open == 0) return -1;
         Location eye = p.getEyeLocation();
         double ex = eye.getX(), ey = eye.getY(), ez = eye.getZ();
         double cx = bx + 0.5, cy = by + 0.5, cz = bz + 0.5;
         double d2 = (cx - ex) * (cx - ex) + (cy - ey) * (cy - ey) + (cz - ez) * (cz - ez);
-        if (d2 > revealDistance * revealDistance) return false;
-        WorldOccluder occ = new WorldOccluder(p.getWorld(), occluding);
+        if (d2 > revealDistance * revealDistance) return 0;
         for (int face = 0; face < 6; face++) {
+            if ((open & (1 << face)) == 0) continue;
             int nx = face == 0 ? -1 : face == 1 ? 1 : 0, ny = face == 2 ? -1 : face == 3 ? 1 : 0, nz = face == 4 ? -1 : face == 5 ? 1 : 0;
-            if (occ.occludes(bx + nx, by + ny, bz + nz)) continue;                     // face covered
             double fx = cx + nx * 0.55, fy = cy + ny * 0.55, fz = cz + nz * 0.55;
             if ((ex - fx) * nx + (ey - fy) * ny + (ez - fz) * nz <= 0) continue;      // face points away
             for (int k = 0; k < 5; k++) {
@@ -255,10 +321,10 @@ public final class OreLayer {
                 double px = fx, py = fy, pz = fz;
                 if (nx != 0) { py += u; pz += w; } else if (ny != 0) { px += u; pz += w; } else { px += u; py += w; }
                 rays++;
-                if (Raycaster.clear(ex, ey, ez, px, py, pz, occ)) return true;
+                if (Raycaster.clearToEye(px, py, pz, ex, ey, ez, occ)) return 1;
             }
         }
-        return false;
+        return 0;
     }
 
     /** Where chunk packets that are left alone are reported. */
@@ -276,6 +342,6 @@ public final class OreLayer {
         return "line-of-sight layer on (" + ores.size() + " ores, " + nms.hiddenStates() + " states): hidden=" + hidden
                 + ", revealed=" + revealed + ", reveals=" + reveals + ", rehides=" + rehides + ", chunks rewritten="
                 + rewritten + ", chunks unreadable/ambiguous/rejected=" + ChunkFilter.UNPARSED.sum() + "/" + ChunkFilter.AMBIGUOUS.sum() + "/" + ChunkFilter.REJECTED.sum()
-                + ", updates held=" + dropped + ", rays=" + rays + (failedInjections > 0 ? ", injection failures=" + failedInjections : "");
+                + ", updates held=" + dropped + ", rays=" + rays + ", sealed=" + sealedCount + (failedInjections > 0 ? ", injection failures=" + failedInjections : "");
     }
 }

@@ -99,12 +99,14 @@ final class OreGuard extends ChannelOutboundHandlerAdapter {
         Object state = OreNms.call(packet, "getBlockState", "blockState");
         if (pos == null || state == null) return packet;
         long key = OreNms.blockKey(pos);
+        view.unsealAround(key);
         if (nms.isHidden(nms.stateId(state))) {
             if (view.isRevealed(key)) return packet;
             view.hide(key);
             view.fresh.add(new long[]{key});
             return null;
         }
+        if (view.standIns.remove(key)) return packet; // our own rehide: the ore is still there and still hidden
         view.unhide(key);
         return packet;
     }
@@ -122,6 +124,7 @@ final class OreGuard extends ChannelOutboundHandlerAdapter {
         for (int i = 0; i < ps.length && i < ss.length; i++) {
             short s = ps[i];
             keys[i] = OreNms.key(sx + ((s >>> 8) & 15), sy + (s & 15), sz + ((s >>> 4) & 15));
+            view.unsealAround(keys[i]);
             ore[i] = nms.isHidden(nms.stateId(ss[i]));
             if (ore[i] && !view.isRevealed(keys[i])) drop = true;
         }

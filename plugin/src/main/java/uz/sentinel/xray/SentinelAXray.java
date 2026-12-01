@@ -101,6 +101,9 @@ public final class SentinelAXray extends JavaPlugin {
         public void broken(org.bukkit.event.block.BlockBreakEvent e) { layer.broken(e.getBlock()); }
 
         @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.MONITOR, ignoreCancelled = true)
+        public void placed(org.bukkit.event.block.BlockPlaceEvent e) { layer.placed(e.getBlockPlaced(), e.getPlayer()); }
+
+        @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.MONITOR, ignoreCancelled = true)
         public void exploded(org.bukkit.event.entity.EntityExplodeEvent e) { for (var b : e.blockList()) layer.broken(b); }
 
         /** Worlds loaded later (Multiverse...) get the engine settings too; they apply at the next restart. */

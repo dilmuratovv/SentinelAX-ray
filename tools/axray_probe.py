@@ -117,6 +117,11 @@ def main():
         cmd('tp Viewer 0.5 -60 -10.5 0 0', wait=4)
         got = [query(*c) for c in cave]
         check('revealed cave ore is hidden again after leaving', got == ['stone', 'stone'], str(got))
+        # back inside: the ore hidden again must be shown again (AX-ray 2.2.2 and older read their own stand-in stone
+        # as "the ore is gone" and never showed it again until the chunk was resent)
+        cmd('tp Viewer 0.5 -56 10.5 0 0', wait=4)
+        got = [query(*c) for c in cave]
+        check('back in the cave the hidden-again ore is revealed again', got == ['diamond_ore', 'diamond_ore'], str(got))
 
         cmd('tp Viewer 30.5 101 27.5 0 30', wait=4)  # next to the emerald pillar, in sight
         check('emerald above the engine height revealed in sight', query(30, 100, 30) == 'emerald_ore', str(query(30, 100, 30)))
