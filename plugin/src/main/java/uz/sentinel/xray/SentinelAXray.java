@@ -255,7 +255,11 @@ public final class SentinelAXray extends JavaPlugin {
             }
             case "stats" -> {
                 if (args.length != 2) { sender.sendMessage("Usage: /" + label + " stats <player>"); return true; }
-                var target = Bukkit.getOfflinePlayer(args[1]);
+                // Only players who mined here have stats, so they are online or in the user cache. getOfflinePlayer(name)
+                // could ask Mojang for an unknown name and freeze the main thread.
+                Player online = Bukkit.getPlayerExact(args[1]);
+                var target = online != null ? online : Bukkit.getOfflinePlayerIfCached(args[1]);
+                if (target == null) { sender.sendMessage(args[1] + ": unknown player (never joined this server)"); return true; }
                 sender.sendMessage(args[1] + ": " + monitor.stats(target.getUniqueId()));
             }
             case "testflag" -> {

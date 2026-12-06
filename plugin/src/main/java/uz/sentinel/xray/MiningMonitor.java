@@ -208,7 +208,9 @@ final class MiningMonitor implements Listener {
         if (layer != null && layer.active()) return !layer.revealedTo(p, x, y, z);
         for (int[] f : new int[][]{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}) {
             int nx = x + f[0], ny = y + f[1], nz = z + f[2];
-            if (ny >= w.getMinHeight() && ny < w.getMaxHeight() && !w.getType(nx, ny, nz).isOccluding()) return false;
+            if (ny < w.getMinHeight() || ny >= w.getMaxHeight()) continue;
+            if (!w.isChunkLoaded(nx >> 4, nz >> 4)) return false; // unknown neighbour: not provably hidden, and no sync chunk load
+            if (!w.getType(nx, ny, nz).isOccluding()) return false;
         }
         return true;
     }
