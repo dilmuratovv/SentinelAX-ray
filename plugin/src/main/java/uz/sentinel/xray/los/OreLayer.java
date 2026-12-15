@@ -1,5 +1,10 @@
 package uz.sentinel.xray.los;
 
+import uz.sentinel.common.chunk.ChunkFilter;
+import uz.sentinel.common.chunk.Raycaster;
+import uz.sentinel.common.chunk.WorldOccluder;
+import uz.sentinel.common.nms.Reflect;
+
 import io.netty.channel.Channel;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -94,7 +99,7 @@ public final class OreLayer {
         if (!active()) return;
         OreView view = views.computeIfAbsent(p.getUniqueId(), OreView::new);
         refresh(p, view);
-        if (!(OreNms.channel(p) instanceof Channel ch)) { failedInjections++; return; }
+        if (!(Reflect.channel(p) instanceof Channel ch)) { failedInjections++; return; }
         OreGuard guard = new OreGuard(view, nms);
         guards.put(p.getUniqueId(), guard);
         ch.eventLoop().execute(() -> {
@@ -109,7 +114,7 @@ public final class OreLayer {
     public void remove(Player p) {
         views.remove(p.getUniqueId());
         guards.remove(p.getUniqueId());
-        if (OreNms.channel(p) instanceof Channel ch && ch.isOpen()) ch.eventLoop().execute(() -> {
+        if (Reflect.channel(p) instanceof Channel ch && ch.isOpen()) ch.eventLoop().execute(() -> {
             try { if (ch.pipeline().get(OreGuard.NAME) != null) ch.pipeline().remove(OreGuard.NAME); } catch (RuntimeException ignored) { }
         });
     }
@@ -137,7 +142,7 @@ public final class OreLayer {
 
     public void chunkUnloaded(Player p, int cx, int cz) {
         OreView v = views.get(p.getUniqueId());
-        if (v != null) v.dropChunk(OreNms.chunkKey(cx, cz));
+        if (v != null) v.dropChunk(Reflect.chunkKey(cx, cz));
     }
 
     /**
@@ -148,7 +153,7 @@ public final class OreLayer {
         if (!active() || !ores.containsKey(b.getType())) return;
         OreView v = views.get(placer.getUniqueId());
         if (v == null || v.bypass) return;
-        long key = OreNms.key(b.getX(), b.getY(), b.getZ());
+        long key = Reflect.key(b.getX(), b.getY(), b.getZ());
         v.markRevealed(key);
         v.lastSeen.put(key, tick);
     }
@@ -161,7 +166,7 @@ public final class OreLayer {
             if (v == null || p.getLocation().distanceSquared(b.getLocation()) > 64 * 64) continue;
             List<Long> near = new ArrayList<>();
             for (int dx = -2; dx <= 2; dx++) for (int dy = -2; dy <= 2; dy++) for (int dz = -2; dz <= 2; dz++) {
-                long k = OreNms.key(b.getX() + dx, b.getY() + dy, b.getZ() + dz);
+                long k = Reflect.key(b.getX() + dx, b.getY() + dy, b.getZ() + dz);
                 if (v.isHidden(k)) near.add(k);
             }
             if (!near.isEmpty()) v.fresh.add(near.stream().mapToLong(Long::longValue).toArray());
@@ -171,13 +176,13 @@ public final class OreLayer {
     /** True when the player has been sent the real block at this position (it was in their sight). */
     public boolean revealedTo(Player p, int x, int y, int z) {
         OreView v = views.get(p.getUniqueId());
-        return v != null && v.isRevealed(OreNms.key(x, y, z));
+        return v != null && v.isRevealed(Reflect.key(x, y, z));
     }
 
     /** True when this ore position is currently hidden from the player (they could not know it is there). */
     public boolean hiddenFrom(Player p, int x, int y, int z) {
         OreView v = views.get(p.getUniqueId());
-        return v != null && v.isHidden(OreNms.key(x, y, z));
+        return v != null && v.isHidden(Reflect.key(x, y, z));
     }
 
     // ------------------------------------------------------------------ main tick
@@ -213,7 +218,7 @@ public final class OreLayer {
             for (; done < size; done++) {
                 if (System.nanoTime() > rehideBudget) break;
                 long k = all.get((start + done) % size);
-                int x = OreNms.keyX(k), y = OreNms.keyY(k), z = OreNms.keyZ(k);
+                int x = Reflect.keyX(k), y = Reflect.keyY(k), z = Reflect.keyZ(k);
                 if (visible(p, x, y, z)) { v.lastSeen.put(k, tick); continue; }
                 long seen = v.lastSeen.computeIfAbsent(k, kk -> tick);
                 double dx = x + 0.5 - eye.getX(), dy = y + 0.5 - eye.getY(), dz = z + 0.5 - eye.getZ();
@@ -263,14 +268,14 @@ public final class OreLayer {
     }
 
     private void consider(Player p, OreView v, long key) {
-        int s = sight(p, OreNms.keyX(key), OreNms.keyY(key), OreNms.keyZ(key));
+        int s = sight(p, Reflect.keyX(key), Reflect.keyY(key), Reflect.keyZ(key));
         if (s > 0) { sendReal(p, v, key, true); v.lastSeen.put(key, tick); }
         else if (s < 0) { v.seal(key); sealedCount++; }
     }
 
     private void sendReal(Player p, OreView v, long key, boolean reveal) {
         World w = p.getWorld();
-        int x = OreNms.keyX(key), y = OreNms.keyY(key), z = OreNms.keyZ(key);
+        int x = Reflect.keyX(key), y = Reflect.keyY(key), z = Reflect.keyZ(key);
         if (!w.isChunkLoaded(x >> 4, z >> 4)) return;
         Block b = w.getBlockAt(x, y, z);
         if (ores.containsKey(b.getType())) v.markRevealed(key); else v.unhide(key);
@@ -281,7 +286,7 @@ public final class OreLayer {
 
     private void rehide(Player p, OreView v, long key) {
         World w = p.getWorld();
-        int x = OreNms.keyX(key), y = OreNms.keyY(key), z = OreNms.keyZ(key);
+        int x = Reflect.keyX(key), y = Reflect.keyY(key), z = Reflect.keyZ(key);
         if (!w.isChunkLoaded(x >> 4, z >> 4)) return;
         Block b = w.getBlockAt(x, y, z);
         v.lastSeen.remove(key);

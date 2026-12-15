@@ -1,5 +1,9 @@
 package uz.sentinel.xray.los;
 
+import uz.sentinel.common.chunk.ChunkFilter;
+import uz.sentinel.common.chunk.ChunkPackets;
+import uz.sentinel.common.nms.Reflect;
+
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
@@ -34,7 +38,7 @@ final class OreGuard extends ChannelOutboundHandlerAdapter {
     private Object filter(Object msg) throws Exception {
         switch (msg.getClass().getSimpleName()) {
             case "ClientboundBundlePacket": {
-                Object subs = OreNms.call(msg, "subPackets");
+                Object subs = Reflect.call(msg, "subPackets");
                 if (!(subs instanceof Iterable<?> it)) return msg;
                 List<Object> kept = new ArrayList<>();
                 boolean changed = false;
@@ -54,11 +58,11 @@ final class OreGuard extends ChannelOutboundHandlerAdapter {
 
     /** Returns the packet to send: the original, or this player's copy with ores hidden. */
     private Object chunk(Object packet) {
-        Object data = OreNms.call(packet, "getChunkData", "chunkData");
-        int cx = OreNms.i(packet, "getX", "x"), cz = OreNms.i(packet, "getZ", "z");
+        Object data = Reflect.call(packet, "getChunkData", "chunkData");
+        int cx = Reflect.i(packet, "getX", "x"), cz = Reflect.i(packet, "getZ", "z");
         if (data == null || cx == Integer.MIN_VALUE) return packet;
-        if (!(OreNms.get(data, "buffer") instanceof byte[] buf)) return packet;
-        long chunk = OreNms.chunkKey(cx, cz);
+        if (!(Reflect.get(data, "buffer") instanceof byte[] buf)) return packet;
+        long chunk = Reflect.chunkKey(cx, cz);
         view.dropChunk(chunk);
         long before = ChunkFilter.UNPARSED.sum() + ChunkFilter.AMBIGUOUS.sum() + ChunkFilter.REJECTED.sum();
         ChunkFilter.Result r = ChunkFilter.hide(buf, nms::replacement, nms.stoneId());
@@ -87,7 +91,7 @@ final class OreGuard extends ChannelOutboundHandlerAdapter {
         long[] keys = new long[r.hidden().length];
         for (int i = 0; i < keys.length; i++) {
             int h = r.hidden()[i], section = h >>> 12, local = h & 0xFFF;
-            keys[i] = OreNms.key((cx << 4) + (local & 15), minY + (section << 4) + (local >>> 8), (cz << 4) + ((local >>> 4) & 15));
+            keys[i] = Reflect.key((cx << 4) + (local & 15), minY + (section << 4) + (local >>> 8), (cz << 4) + ((local >>> 4) & 15));
             view.hide(keys[i]);
         }
         view.fresh.add(keys);
@@ -95,10 +99,10 @@ final class OreGuard extends ChannelOutboundHandlerAdapter {
     }
 
     private Object blockUpdate(Object packet) {
-        Object pos = OreNms.call(packet, "getPos", "pos");
-        Object state = OreNms.call(packet, "getBlockState", "blockState");
+        Object pos = Reflect.call(packet, "getPos", "pos");
+        Object state = Reflect.call(packet, "getBlockState", "blockState");
         if (pos == null || state == null) return packet;
-        long key = OreNms.blockKey(pos);
+        long key = Reflect.blockKey(pos);
         view.unsealAround(key);
         if (nms.isHidden(nms.stateId(state))) {
             if (view.isRevealed(key)) return packet;
@@ -113,17 +117,17 @@ final class OreGuard extends ChannelOutboundHandlerAdapter {
 
     /** Shared between players by Paper: never changed; held back for this player, other blocks resent singly. */
     private Object sectionUpdate(Object packet) {
-        Object section = OreNms.get(packet, "sectionPos");
-        Object positions = OreNms.get(packet, "positions");
-        Object states = OreNms.get(packet, "states");
+        Object section = Reflect.get(packet, "sectionPos");
+        Object positions = Reflect.get(packet, "positions");
+        Object states = Reflect.get(packet, "states");
         if (section == null || !(positions instanceof short[] ps) || !(states instanceof Object[] ss)) return packet;
-        int sx = OreNms.i(section, "getX", "x") << 4, sy = OreNms.i(section, "getY", "y") << 4, sz = OreNms.i(section, "getZ", "z") << 4;
+        int sx = Reflect.i(section, "getX", "x") << 4, sy = Reflect.i(section, "getY", "y") << 4, sz = Reflect.i(section, "getZ", "z") << 4;
         long[] keys = new long[ps.length];
         boolean[] ore = new boolean[ps.length];
         boolean drop = false;
         for (int i = 0; i < ps.length && i < ss.length; i++) {
             short s = ps[i];
-            keys[i] = OreNms.key(sx + ((s >>> 8) & 15), sy + (s & 15), sz + ((s >>> 4) & 15));
+            keys[i] = Reflect.key(sx + ((s >>> 8) & 15), sy + (s & 15), sz + ((s >>> 4) & 15));
             view.unsealAround(keys[i]);
             ore[i] = nms.isHidden(nms.stateId(ss[i]));
             if (ore[i] && !view.isRevealed(keys[i])) drop = true;

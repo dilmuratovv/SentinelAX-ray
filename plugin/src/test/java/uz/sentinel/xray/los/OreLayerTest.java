@@ -1,5 +1,7 @@
 package uz.sentinel.xray.los;
 
+import uz.sentinel.common.nms.Reflect;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 import org.bukkit.Material;
@@ -18,10 +20,10 @@ class OreLayerTest {
     @Test
     void positionKeysRoundTrip() {
         for (int[] p : new int[][]{{0, 0, 0}, {-30000000, -64, 29999999}, {123, 319, -456}, {-1, -1, -1}}) {
-            long k = OreNms.key(p[0], p[1], p[2]);
-            assertEquals(p[0], OreNms.keyX(k));
-            assertEquals(p[1], OreNms.keyY(k));
-            assertEquals(p[2], OreNms.keyZ(k));
+            long k = Reflect.key(p[0], p[1], p[2]);
+            assertEquals(p[0], Reflect.keyX(k));
+            assertEquals(p[1], Reflect.keyY(k));
+            assertEquals(p[2], Reflect.keyZ(k));
         }
     }
 }

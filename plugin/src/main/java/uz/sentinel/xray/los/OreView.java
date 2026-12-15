@@ -1,5 +1,7 @@
 package uz.sentinel.xray.los;
 
+import uz.sentinel.common.nms.Reflect;
+
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -39,7 +41,7 @@ final class OreView {
      */
     final Map<Long, Set<Long>> open = new ConcurrentHashMap<>();
 
-    static long chunkOf(long key) { return OreNms.chunkKey(OreNms.keyX(key) >> 4, OreNms.keyZ(key) >> 4); }
+    static long chunkOf(long key) { return Reflect.chunkKey(Reflect.keyX(key) >> 4, Reflect.keyZ(key) >> 4); }
 
     boolean isHidden(long key) {
         Set<Long> s = hidden.get(chunkOf(key));
@@ -93,12 +95,12 @@ final class OreView {
     /** A block changed at {@code key}: it and its six neighbours may be in sight again. */
     void unsealAround(long key) {
         if (sealed.isEmpty()) return;
-        int x = OreNms.keyX(key), y = OreNms.keyY(key), z = OreNms.keyZ(key);
+        int x = Reflect.keyX(key), y = Reflect.keyY(key), z = Reflect.keyZ(key);
         synchronized (this) {
             unseal(key);
-            unseal(OreNms.key(x - 1, y, z)); unseal(OreNms.key(x + 1, y, z));
-            unseal(OreNms.key(x, y - 1, z)); unseal(OreNms.key(x, y + 1, z));
-            unseal(OreNms.key(x, y, z - 1)); unseal(OreNms.key(x, y, z + 1));
+            unseal(Reflect.key(x - 1, y, z)); unseal(Reflect.key(x + 1, y, z));
+            unseal(Reflect.key(x, y - 1, z)); unseal(Reflect.key(x, y + 1, z));
+            unseal(Reflect.key(x, y, z - 1)); unseal(Reflect.key(x, y, z + 1));
         }
     }
 
@@ -112,17 +114,17 @@ final class OreView {
         if (sealed.isEmpty()) return;
         int cx = (int) (chunk >> 32), cz = (int) chunk;
         // only the blocks of the neighbouring chunks that touch this one can have changed neighbours
-        unsealEdge(OreNms.chunkKey(cx - 1, cz), 0, 15);  // west neighbour: its east column (x = 15)
-        unsealEdge(OreNms.chunkKey(cx + 1, cz), 0, 0);   // east neighbour: its west column (x = 0)
-        unsealEdge(OreNms.chunkKey(cx, cz - 1), 1, 15);  // north neighbour: its south row (z = 15)
-        unsealEdge(OreNms.chunkKey(cx, cz + 1), 1, 0);   // south neighbour: its north row (z = 0)
+        unsealEdge(Reflect.chunkKey(cx - 1, cz), 0, 15);  // west neighbour: its east column (x = 15)
+        unsealEdge(Reflect.chunkKey(cx + 1, cz), 0, 0);   // east neighbour: its west column (x = 0)
+        unsealEdge(Reflect.chunkKey(cx, cz - 1), 1, 15);  // north neighbour: its south row (z = 15)
+        unsealEdge(Reflect.chunkKey(cx, cz + 1), 1, 0);   // south neighbour: its north row (z = 0)
     }
 
     private void unsealEdge(long chunk, int axis, int local) {
         Set<Long> s = sealed.get(chunk);
         if (s == null) return;
         for (Long k : s.toArray(new Long[0])) {
-            if (((axis == 0 ? OreNms.keyX(k) : OreNms.keyZ(k)) & 15) == local) unseal(k);
+            if (((axis == 0 ? Reflect.keyX(k) : Reflect.keyZ(k)) & 15) == local) unseal(k);
         }
     }
 
