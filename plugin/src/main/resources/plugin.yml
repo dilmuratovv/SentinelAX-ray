@@ -20,3 +20,6 @@ permissions:
   sentinelaxray.alerts:
     description: Receives suspicious-mining alerts
     default: op
+  sentinelaxray.bypass:
+    description: Always sees every ore (line-of-sight hiding is not applied)
+    default: op
