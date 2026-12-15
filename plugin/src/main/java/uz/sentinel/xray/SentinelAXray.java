@@ -1,5 +1,6 @@
 package uz.sentinel.xray;
 
+import java.util.Set;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -26,6 +27,7 @@ public final class SentinelAXray extends JavaPlugin {
 
     @Override public void onEnable() {
         saveDefaultConfig();
+        ConfigUpdate.run(this, java.util.Set.of());
         uz.sentinel.xray.los.ChunkFilter.expect(getServer().getMinecraftVersion());
         monitor = new MiningMonitor(this);
         layer = new uz.sentinel.xray.los.OreLayer(this);
