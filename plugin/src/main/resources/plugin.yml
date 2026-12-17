@@ -2,24 +2,60 @@ name: SentinelAX-ray
 version: '${project.version}'
 main: uz.sentinel.xray.SentinelAXray
 api-version: '1.21'
-description: Anti-Xray for Paper (native engine setup and mining analysis)
+description: Anti-Xray for Paper and Folia (native engine setup, line-of-sight ore hiding, mining analysis)
 authors: [azicoo]
 website: https://github.com/dilmuratovv/SentinelAX-ray
+folia-supported: true
 softdepend: [SentinelGuard]
 commands:
-  sxray:
+  sax:
     description: SentinelAX-ray status and administration
-    aliases: [saxray, sentinelaxray]
-    permission: sentinelaxray.admin
-    usage: /sxray <status|apply [--dry-run]|reload|stats <player>|testflag <player>>
+    aliases: [sxray, saxray, sentinelaxray]
+    usage: /sax <help|version|reload|status|apply [--dry-run]|stats <player>|testflag <player>>
 permissions:
+  sentinel.ax.admin:
+    description: Every AX permission except bypass
+    default: op
+    children:
+      sentinel.ax.help: true
+      sentinel.ax.version: true
+      sentinel.ax.reload: true
+      sentinel.ax.status: true
+      sentinel.ax.apply: true
+      sentinel.ax.stats: true
+      sentinel.ax.testflag: true
+      sentinel.ax.alerts: true
+      sentinel.ax.bypass: true
+  sentinel.ax.help:
+    default: op
+  sentinel.ax.version:
+    default: op
+  sentinel.ax.reload:
+    default: op
+  sentinel.ax.status:
+    default: op
+  sentinel.ax.apply:
+    default: op
+  sentinel.ax.stats:
+    default: op
+  sentinel.ax.testflag:
+    default: op
+  sentinel.ax.alerts:
+    description: Receives suspicious-mining alerts
+    default: op
+  sentinel.ax.bypass:
+    description: Always sees every ore (line-of-sight hiding is not applied)
+    default: op
+  # Old names (before 3.0.0) keep working: each grants the new permission.
   sentinelaxray.admin:
     default: op
     children:
-      sentinelaxray.alerts: true
+      sentinel.ax.admin: true
   sentinelaxray.alerts:
-    description: Receives suspicious-mining alerts
     default: op
+    children:
+      sentinel.ax.alerts: true
   sentinelaxray.bypass:
-    description: Always sees every ore (line-of-sight hiding is not applied)
     default: op
+    children:
+      sentinel.ax.bypass: true

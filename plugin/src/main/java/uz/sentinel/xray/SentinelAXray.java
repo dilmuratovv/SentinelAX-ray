@@ -1,7 +1,9 @@
 package uz.sentinel.xray;
 
-import uz.sentinel.common.chunk.ChunkFilter;
-import uz.sentinel.common.config.ConfigUpdate;
+import uz.sentinel.common.Msg;
+import uz.sentinel.common.Sched;
+import uz.sentinel.common.SentinelCommand;
+import uz.sentinel.common.config.ConfigMigration;
 
 import java.util.Set;
 import java.io.IOException;
@@ -11,7 +13,6 @@ import java.util.List;
 import java.util.Locale;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
-import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.InvalidConfigurationException;
@@ -26,11 +27,13 @@ import org.bukkit.plugin.java.JavaPlugin;
 public final class SentinelAXray extends JavaPlugin {
     private MiningMonitor monitor;
     private uz.sentinel.xray.los.OreLayer layer;
-    private long ticks;
+    private volatile long ticks;
+    private final Msg msg = new Msg("SentinelAX-ray");
+    private final java.util.Map<java.util.UUID, Sched.Task> playerTasks = new java.util.concurrent.ConcurrentHashMap<>();
 
     @Override public void onEnable() {
-        saveDefaultConfig();
-        ConfigUpdate.run(this, java.util.Set.of());
+        ConfigMigration.run(this, java.util.Map.of("los.debug", "debug"), java.util.Set.of("detection.valuable"),
+                java.util.Map.of("los.max-micros-per-tick", 2000));
         uz.sentinel.common.chunk.ChunkFilter.expect(getServer().getMinecraftVersion());
         monitor = new MiningMonitor(this);
         layer = new uz.sentinel.xray.los.OreLayer(this);
@@ -44,8 +47,24 @@ public final class SentinelAXray extends JavaPlugin {
         }
         getServer().getPluginManager().registerEvents(monitor, this);
         getServer().getPluginManager().registerEvents(new LayerEvents(), this);
-        getServer().getScheduler().runTaskTimer(this, () -> layer.tick(++ticks), 1L, 1L);
-        getServer().getScheduler().runTaskTimer(this, monitor::cleanup, 20L * 300, 20L * 300);
+        if (Sched.folia()) {
+            Sched.globalTimer(this, () -> ticks++, 1L, 1L);
+            for (Player p : getServer().getOnlinePlayers()) startPlayer(p);
+        } else {
+            Sched.globalTimer(this, () -> layer.tick(++ticks), 1L, 1L);
+        }
+        Sched.globalTimer(this, monitor::cleanup, 20L * 300, 20L * 300);
+        new SentinelCommand(this, "ax", msg, this::reloadSettings, () -> java.util.Map.of(
+                "Ko'rish chizig'i qatlami", layer.active() ? "yoqilgan" : "o'chiq",
+                "Kuzatilayotgan o'yinchilar", monitor.tracked(),
+                "Flaglar", monitor.flags()))
+                .sub("status", "status", "status", "engine va qatlam holati", (s, l, a) -> status(s))
+                .sub("apply", "apply", "apply [--dry-run]", "paper-world.yml ga sozlamalarni yozish",
+                        (s, l, a) -> applyAll(a.length > 0 && a[0].equalsIgnoreCase("--dry-run")).forEach(line -> msg.raw(s, "&7" + line)),
+                        (s, a) -> a.length == 1 ? List.of("--dry-run") : List.of())
+                .sub("stats", "stats", "stats <o'yinchi>", "o'yinchining qazish statistikasi", this::stats, SentinelCommand.firstPlayer())
+                .sub("testflag", "testflag", "testflag <o'yinchi>", "sinov flagi (jazosiz)", this::testFlag, SentinelCommand.firstPlayer())
+                .register("sax");
         // The 1.0.0 jar was called SentinelXray; both together double every alert and fight over paper-world.yml.
         for (String old : List.of("SentinelXray", "SentinelX-ray")) {
             if (getServer().getPluginManager().getPlugin(old) != null) {
@@ -67,13 +86,11 @@ public final class SentinelAXray extends JavaPlugin {
         if (!pending.isEmpty()) {
             getLogger().warning("Ores are still sent to x-ray clients. "
                     + (getConfig().getBoolean("engine.auto-apply", true) ? "Restart Paper once to activate the engine."
-                    : "Run /sxray apply, then restart Paper."));
+                    : "Run /sax apply, then restart Paper."));
             getServer().getPluginManager().registerEvents(new org.bukkit.event.Listener() {
                 @org.bukkit.event.EventHandler public void join(org.bukkit.event.player.PlayerJoinEvent e) {
-                    if (pending.isEmpty() || !e.getPlayer().hasPermission("sentinelaxray.admin")) return;
-                    e.getPlayer().sendMessage(net.kyori.adventure.text.Component.text(
-                            "[SentinelAX-ray] Anti-xray is not active yet: " + String.join(" | ", pending)
-                                    + ". See /sxray status.", net.kyori.adventure.text.format.NamedTextColor.RED));
+                    if (pending.isEmpty() || !e.getPlayer().hasPermission("sentinel.ax.status")) return;
+                    msg.send(e.getPlayer(), "&cAnti-xray hali faol emas: &f" + String.join(" | ", pending) + "&c. /sax status");
                 }
             }, this);
         }
@@ -81,15 +98,34 @@ public final class SentinelAXray extends JavaPlugin {
 
     @Override public void onDisable() {
         if (layer != null) layer.releaseAll();
+        playerTasks.values().forEach(Sched.Task::cancel);
+        playerTasks.clear();
+        Sched.cancelAll(this);
+    }
+
+    /** Folia: each player's ores are handled on its own region thread, with an equal share of the budget. */
+    private void startPlayer(Player p) {
+        Sched.Task old = playerTasks.put(p.getUniqueId(), Sched.entityTimer(this, p, () -> {
+            int n = Math.max(1, getServer().getOnlinePlayers().size());
+            layer.tickPlayer(p, ticks, System.nanoTime() + Math.max(30_000L, layer.microsPerTick() * 1000L / n));
+        }, 1L, 1L));
+        if (old != null) old.cancel();
     }
 
     /** Hooks players into the line-of-sight layer and keeps its view in step with their chunks and worlds. */
     private final class LayerEvents implements org.bukkit.event.Listener {
         @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.LOWEST)
-        public void join(org.bukkit.event.player.PlayerJoinEvent e) { layer.inject(e.getPlayer()); }
+        public void join(org.bukkit.event.player.PlayerJoinEvent e) {
+            layer.inject(e.getPlayer());
+            if (Sched.folia()) startPlayer(e.getPlayer());
+        }
 
         @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.MONITOR)
-        public void quit(org.bukkit.event.player.PlayerQuitEvent e) { layer.remove(e.getPlayer()); }
+        public void quit(org.bukkit.event.player.PlayerQuitEvent e) {
+            Sched.Task t = playerTasks.remove(e.getPlayer().getUniqueId());
+            if (t != null) t.cancel();
+            layer.remove(e.getPlayer());
+        }
 
         @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.MONITOR)
         public void unload(io.papermc.paper.event.packet.PlayerChunkUnloadEvent e) {
@@ -136,6 +172,7 @@ public final class SentinelAXray extends JavaPlugin {
 
     private void reloadSettings() {
         reloadConfig();
+        msg.load(getConfig().getConfigurationSection("messages"));
         var bundled = getResource("config.yml");
         if (bundled != null) {
             getConfig().setDefaults(YamlConfiguration.loadConfiguration(new java.io.InputStreamReader(bundled, java.nio.charset.StandardCharsets.UTF_8)));
@@ -185,7 +222,7 @@ public final class SentinelAXray extends JavaPlugin {
             Path path = EngineProbe.configFile(w);
             boolean ok = WorldConfigWriter.matches(path, want, featureSeeds());
             boolean live = run.mode() == want.mode() && (run.maxBlockHeight() < 0 || run.maxBlockHeight() == want.maxBlockHeight());
-            file = !ok ? "config not applied (/sxray apply)"
+            file = !ok ? "config not applied (/sax apply)"
                     : run.mode() < 0 ? "config applied (running engine could not be read on this Paper build)"
                     : live ? "config applied" : "config applied, restart Paper to activate";
         } catch (IOException | InvalidConfigurationException | RuntimeException e) {
@@ -235,55 +272,33 @@ public final class SentinelAXray extends JavaPlugin {
         return out;
     }
 
-    @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        String sub = args.length == 0 ? "status" : args[0].toLowerCase(Locale.ROOT);
-        switch (sub) {
-            case "status" -> {
-                pending.clear();
-                for (World w : getServer().getWorlds()) {
-                    if (!eligible(w)) continue;
-                    String line = worldStatus(w);
-                    if (needsAction(line)) pending.add(line);
-                    sender.sendMessage(line);
-                }
-                sender.sendMessage(layer.status());
-                sender.sendMessage("mining analysis: " + (monitor.enabled() ? "on" : "off") + ", players tracked: "
-                        + monitor.tracked() + ", flags: " + monitor.flags());
-            }
-            case "apply" -> {
-                boolean dry = args.length > 1 && args[1].equalsIgnoreCase("--dry-run");
-                applyAll(dry).forEach(sender::sendMessage);
-            }
-            case "reload" -> {
-                reloadSettings();
-                sender.sendMessage("SentinelAX-ray configuration reloaded. Engine changes still need /sxray apply and a restart.");
-            }
-            case "stats" -> {
-                if (args.length != 2) { sender.sendMessage("Usage: /" + label + " stats <player>"); return true; }
-                // Only players who mined here have stats, so they are online or in the user cache. getOfflinePlayer(name)
-                // could ask Mojang for an unknown name and freeze the main thread.
-                Player online = Bukkit.getPlayerExact(args[1]);
-                var target = online != null ? online : Bukkit.getOfflinePlayerIfCached(args[1]);
-                if (target == null) { sender.sendMessage(args[1] + ": unknown player (never joined this server)"); return true; }
-                sender.sendMessage(args[1] + ": " + monitor.stats(target.getUniqueId()));
-            }
-            case "testflag" -> {
-                Player p = args.length == 2 ? Bukkit.getPlayerExact(args[1]) : null;
-                if (p == null) { sender.sendMessage("Usage: /" + label + " testflag <online player>"); return true; }
-                monitor.report(p, 50, "test flag from " + sender.getName(), true);
-            }
-            default -> { return false; }
+    private void status(CommandSender sender) {
+        pending.clear();
+        for (World w : getServer().getWorlds()) {
+            if (!eligible(w)) continue;
+            String line = worldStatus(w);
+            if (needsAction(line)) pending.add(line);
+            msg.raw(sender, (needsAction(line) ? "&c" : "&7") + line);
         }
-        return true;
+        msg.raw(sender, "&7" + layer.status());
+        msg.raw(sender, "&7mining analysis: &f" + (monitor.enabled() ? "on" : "off") + "&7, players tracked: &f"
+                + monitor.tracked() + "&7, flags: &f" + monitor.flags());
     }
 
-    @Override public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        if (args.length == 1) {
-            List<String> out = new ArrayList<>();
-            for (String s : List.of("status", "apply", "reload", "stats", "testflag")) if (s.startsWith(args[0].toLowerCase(Locale.ROOT))) out.add(s);
-            return out;
-        }
-        if (args.length == 2 && args[0].equalsIgnoreCase("apply")) return List.of("--dry-run");
-        return null;
+    private void stats(CommandSender sender, String label, String[] args) {
+        if (args.length != 1) { msg.key(sender, "usage", "label", label, "usage", "stats <o'yinchi>"); return; }
+        // Only players who mined here have stats, so they are online or in the user cache. getOfflinePlayer(name)
+        // could ask Mojang for an unknown name and freeze the server thread.
+        Player online = Bukkit.getPlayerExact(args[0]);
+        var target = online != null ? online : Bukkit.getOfflinePlayerIfCached(args[0]);
+        if (target == null) { msg.key(sender, "player-not-found"); return; }
+        msg.send(sender, "&f" + args[0] + "&7: " + monitor.stats(target.getUniqueId()));
+    }
+
+    private void testFlag(CommandSender sender, String label, String[] args) {
+        Player p = args.length == 1 ? Bukkit.getPlayerExact(args[0]) : null;
+        if (p == null) { msg.key(sender, "usage", "label", label, "usage", "testflag <o'yinchi>"); return; }
+        monitor.report(p, 50, "test flag from " + sender.getName(), true);
+        msg.send(sender, "&7Sinov flagi yuborildi: &f" + p.getName());
     }
 }

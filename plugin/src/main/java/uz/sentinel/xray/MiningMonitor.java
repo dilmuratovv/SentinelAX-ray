@@ -106,7 +106,7 @@ final class MiningMonitor implements Listener {
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void place(BlockPlaceEvent e) {
+    public synchronized void place(BlockPlaceEvent e) {
         if (!enabled || !valuable.containsKey(e.getBlockPlaced().getType())) return;
         Block b = e.getBlockPlaced();
         LinkedHashMap<Long, Boolean> set = placed.computeIfAbsent(b.getWorld().getUID(), k -> new LinkedHashMap<>());
@@ -115,7 +115,7 @@ final class MiningMonitor implements Listener {
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void mine(BlockBreakEvent e) {
+    public synchronized void mine(BlockBreakEvent e) {
         if (!enabled) return;
         Player p = e.getPlayer();
         if (p.getGameMode() == GameMode.SPECTATOR || (ignoreCreative && p.getGameMode() == GameMode.CREATIVE)) return;
@@ -226,7 +226,7 @@ final class MiningMonitor implements Listener {
 
     /** Beds and respawn anchors blow up in the Nether: remember who used one, the explosion follows. */
     @EventHandler(priority = EventPriority.MONITOR)
-    public void use(org.bukkit.event.player.PlayerInteractEvent e) {
+    public synchronized void use(org.bukkit.event.player.PlayerInteractEvent e) {
         if (!enabled || e.getClickedBlock() == null || e.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK) return;
         Material m = e.getClickedBlock().getType();
         if (!m.name().endsWith("_BED") && m != Material.RESPAWN_ANCHOR) return;
@@ -237,13 +237,13 @@ final class MiningMonitor implements Listener {
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void tnt(org.bukkit.event.entity.EntityExplodeEvent e) {
+    public synchronized void tnt(org.bukkit.event.entity.EntityExplodeEvent e) {
         if (!enabled || !(e.getEntity() instanceof org.bukkit.entity.TNTPrimed tnt) || !(tnt.getSource() instanceof Player p)) return;
         explosion(p, e.getLocation());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void bed(org.bukkit.event.block.BlockExplodeEvent e) {
+    public synchronized void bed(org.bukkit.event.block.BlockExplodeEvent e) {
         if (!enabled) return;
         Block b = e.getBlock();
         long k = VeinAnalyzer.key(b.getX(), b.getY(), b.getZ());
@@ -279,7 +279,7 @@ final class MiningMonitor implements Listener {
     }
 
     /** The miner's own tunnel stays theirs after a rejoin (it is no "foreign opening" then); only the heading resets. */
-    @EventHandler public void quit(PlayerQuitEvent e) { heading.remove(e.getPlayer().getUniqueId()); }
+    @EventHandler public synchronized void quit(PlayerQuitEvent e) { heading.remove(e.getPlayer().getUniqueId()); }
 
     String choices(UUID player) {
         ChoiceTest t = choices.get(player);
@@ -289,7 +289,7 @@ final class MiningMonitor implements Listener {
     }
 
     /** Drops idle players and old vein marks (called every few minutes). */
-    void cleanup() {
+    synchronized void cleanup() {
         long now = System.currentTimeMillis();
         Iterator<Map.Entry<UUID, MiningStats>> it = stats.entrySet().iterator();
         while (it.hasNext()) {
@@ -345,7 +345,7 @@ final class MiningMonitor implements Listener {
                 + windowMillis / 60_000 + " min (" + st.exposedVeins() + " exposed veins)";
     }
 
-    String stats(UUID player) {
+    synchronized String stats(UUID player) {
         MiningStats st = stats.get(player);
         if (st == null) return "no mining recorded in the window; " + choices(player);
         st.prune(System.currentTimeMillis(), windowMillis);
@@ -353,16 +353,16 @@ final class MiningMonitor implements Listener {
         return describe(st) + ", suspicion=" + conf + "%; " + choices(player);
     }
 
-    void report(Player p, int confidence, String detail, boolean test) {
+    synchronized void report(Player p, int confidence, String detail, boolean test) {
         flags++;
         String text = "[SentinelAX-ray] " + p.getName() + " flagged xray-mining (" + confidence + "%)" + (test ? " [test]" : "") + ": " + detail;
         plugin.getLogger().info(text.substring("[SentinelAX-ray] ".length()));
         Component msg = Component.text(text, NamedTextColor.RED);
-        for (Player online : Bukkit.getOnlinePlayers()) if (online.hasPermission("sentinelaxray.alerts")) online.sendMessage(msg);
+        for (Player online : Bukkit.getOnlinePlayers()) if (online.hasPermission("sentinel.ax.alerts")) online.sendMessage(msg);
         Bukkit.getPluginManager().callEvent(new XrayFlagEvent(p.getUniqueId(), p.getName(), confidence, detail, test));
     }
 
     boolean enabled() { return enabled; }
     long flags() { return flags; }
-    int tracked() { return stats.size(); }
+    synchronized int tracked() { return stats.size(); }
 }

@@ -60,10 +60,10 @@ public final class OreLayer {
     /** Reads the {@code los} section. Returns false when the layer is off. */
     public boolean configure(ConfigurationSection c, java.util.function.Consumer<String> warn) {
         enabled = c.getBoolean("enabled", true);
-        debug = c.getBoolean("debug", false);
+        debug = c.getBoolean("debug", false) || (c.getRoot() != null && c.getRoot().getBoolean("debug", false));
         revealDistance = Math.max(8, Math.min(128, c.getDouble("reveal-distance", 64)));
         checkTicks = Math.max(1, Math.min(40, c.getInt("check-ticks", 3)));
-        microsPerTick = Math.max(100, Math.min(20000, c.getInt("max-micros-per-tick", 2000)));
+        microsPerTick = Math.max(100, Math.min(20000, c.getInt("max-micros-per-tick", 1000)));
         rehideTicks = Math.max(0, c.getLong("rehide-after-ticks", 200));
         Map<Material, Material> m = new EnumMap<>(Material.class);
         for (String name : c.isList("blocks") ? c.getStringList("blocks") : DEFAULT_ORES) {
@@ -135,7 +135,7 @@ public final class OreLayer {
     private void refresh(Player p, OreView v) {
         World w = p.getWorld();
         if (!w.getUID().equals(v.world)) { v.clear(); v.world = w.getUID(); v.minY = w.getMinHeight(); }
-        v.bypass = p.getGameMode() == GameMode.SPECTATOR || p.hasPermission("sentinelaxray.bypass");
+        v.bypass = p.getGameMode() == GameMode.SPECTATOR || p.hasPermission("sentinel.ax.bypass");
     }
 
     public void resetView(Player p) { OreView v = views.get(p.getUniqueId()); if (v != null) { v.clear(); refresh(p, v); } }
@@ -194,15 +194,22 @@ public final class OreLayer {
         // the budget is shared: start from a different player every tick so the same ones do not always use it up
         List<Player> online = new ArrayList<>(Bukkit.getOnlinePlayers());
         int n = online.size(), first = n == 0 ? 0 : (int) (now % n);
-        for (int i = 0; i < n; i++) {
-            Player p = online.get((first + i) % n);
-            OreView v = views.get(p.getUniqueId());
-            if (v == null) continue;
-            if ((now + p.getEntityId()) % 20 == 0) refresh(p, v);
-            for (long[] keys; (keys = v.resend.poll()) != null; ) for (long k : keys) sendReal(p, v, k, false);
-            for (long[] keys; (keys = v.fresh.poll()) != null; ) for (long k : keys) if (v.isHidden(k)) consider(p, v, k);
-            if ((now + p.getEntityId()) % checkTicks == 0 && System.nanoTime() < budget) scan(p, v, budget);
-        }
+        for (int i = 0; i < n; i++) tickPlayer(online.get((first + i) % n), now, budget);
+    }
+
+    /** Per-player budget on Folia, where each player is ticked on its own region thread. */
+    public long microsPerTick() { return microsPerTick; }
+
+    /** One player's ores, on the thread that owns the player, until {@code budget} (System.nanoTime). */
+    public void tickPlayer(Player p, long now, long budget) {
+        if (!active()) return;
+        tick = Math.max(tick, now);
+        OreView v = views.get(p.getUniqueId());
+        if (v == null) return;
+        if ((now + p.getEntityId()) % 20 == 0) refresh(p, v);
+        for (long[] keys; (keys = v.resend.poll()) != null; ) for (long k : keys) sendReal(p, v, k, false);
+        for (long[] keys; (keys = v.fresh.poll()) != null; ) for (long k : keys) if (v.isHidden(k)) consider(p, v, k);
+        if ((now + p.getEntityId()) % checkTicks == 0 && System.nanoTime() < budget) scan(p, v, budget);
     }
 
     private void scan(Player p, OreView v, long budget) {

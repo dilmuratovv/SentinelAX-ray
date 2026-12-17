@@ -9,7 +9,7 @@ An anti-xray plugin by **azicoo** for Paper servers: it sets up Paper's native a
 [![Build](https://github.com/dilmuratovv/SentinelAX-ray/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/dilmuratovv/SentinelAX-ray/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/dilmuratovv/SentinelAX-ray?color=ec4899&label=release)](https://github.com/dilmuratovv/SentinelAX-ray/releases)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
-[![Paper](https://img.shields.io/badge/paper-1.21%20%E2%80%93%2026.3-0ea5e9.svg)](#compatibility)
+[![Paper](https://img.shields.io/badge/paper-1.21%20%E2%80%93%2026.4.1-0ea5e9.svg)](#compatibility)
 [![Author](https://img.shields.io/badge/author-azicoo-8b5cf6.svg)](https://github.com/dilmuratovv/SentinelAX-ray)
 
 [Download](https://github.com/dilmuratovv/SentinelAX-ray/releases) · [How it works](#how-it-works) · [Configuration](#configuration) · [Commands](#commands) · [Compatibility](#compatibility)
@@ -22,7 +22,7 @@ An anti-xray plugin by **azicoo** for Paper servers: it sets up Paper's native a
 
 Paper already ships a strong anti-xray engine that rewrites chunk packets before they leave the server, but it is off by default and easy to misconfigure — and on 26.x the per-world config files moved. SentinelAX-ray writes the right settings into exactly the file Paper reads for each world, tells you whether the engine is really running, and adds **mining analysis** for bypasses such as ore simulators and seed crackers.
 
-**One JAR for every supported Paper version** (1.21 to 26.3). Players can join with any client version through ViaVersion/ViaBackwards: Paper hides the ores before the chunk is translated, so every client gets the same protected chunk.
+**One JAR for every supported Paper version** (1.21 to 26.4.1; Folia and Leaf too). Players can join with any client version through ViaVersion/ViaBackwards: Paper hides the ores before the chunk is translated, so every client gets the same protected chunk.
 
 It is part of the [Sentinel suite](#sentinel-suite).
 
@@ -50,7 +50,7 @@ Together: SentinelGuard adds the findings of SentinelAC, SentinelAD and Sentinel
 | **Native engine** | Paper's anti-xray, configured for every overworld and nether world: x-ray clients never receive the real positions of enclosed ores. |
 | **Right file, every version** | Writes the `paper-world.yml` Paper actually reads (26.x: `world/dimensions/<ns>/<name>/`, 1.21: the world folder). Backed up once, written atomically, other keys kept. |
 | **Automatic setup** | Settings are written on first start; one restart activates them. |
-| **Honest status** | `/sxray status` reads the engine that is really running in each world. While it is not active, every start logs a warning and admins see it on join. |
+| **Honest status** | `/sax status` reads the engine that is really running in each world. While it is not active, every start logs a warning and admins see it on join. |
 | **Mining analysis** | Flags players who keep choosing the way to ore they cannot see: each tunnel turn (and each TNT, bed or anchor blast) is compared with the ways they did not take, so luck and rich areas are accounted for. Also flags very little digging per hidden vein. Catches x-ray and ore simulators. |
 | **Alerts only** | Analysis never blocks mining or punishes; staff and `/sus` decide. |
 | **Anti seed-cracking** | Random feature seeds by default, so ores in new chunks cannot be computed from the world seed. |
@@ -82,26 +82,26 @@ Paper's engine only hides ores that touch no air. SentinelAX-ray rewrites every 
 **Digging per vein.** 
 Each time a player mines a diamond, ancient debris or emerald vein, SentinelAX-ray checks whether the vein was already open to a cave or another tunnel (the player's own tunnel does not count). A player who finds at least `min-hidden-veins` **hidden** veins within `window-minutes` while mining fewer than `max-filler-per-vein` filler blocks (stone, deepslate, netherrack...) per vein is flagged. Ores the player placed are ignored.
 
-Flags go to the console, to staff with `sentinelaxray.alerts`, and to the `XrayFlagEvent` API. In testing, x-ray style mining (about 20 blocks per vein) was flagged at 75%; normal mining (about 140 blocks per vein) and ores in caves were not.
+Flags go to the console, to staff with `sentinel.ax.alerts`, and to the `XrayFlagEvent` API. In testing, x-ray style mining (about 20 blocks per vein) was flagged at 75%; normal mining (about 140 blocks per vein) and ores in caves were not.
 
 ## Installation
 
 1. Download `SentinelAX-ray-<version>-paper.jar` from [Releases](https://github.com/dilmuratovv/SentinelAX-ray/releases). Delete any old `SentinelXray-*.jar`.
 2. Put it in `plugins/` and start the server: the engine settings are written automatically.
 3. **Restart Paper once** — Paper reads the engine settings only at startup.
-4. `/sxray status` should show `running engine-mode 3 ... config applied` for each world.
+4. `/sax status` should show `running engine-mode 3 ... config applied` for each world.
 
-Upgrading from 2.0.0 keeps your `config.yml`, including `engine.auto-apply: false`; set it to `true` or run `/sxray apply` and restart.
+Upgrading from 2.0.0 keeps your `config.yml`, including `engine.auto-apply: false`; set it to `true` or run `/sax apply` and restart.
 
 ## Configuration
 
-`plugins/SentinelAX-ray/config.yml`. Detection settings reload with `/sxray reload`; engine settings need `/sxray apply` (or auto-apply) and a restart.
+`plugins/SentinelAX-ray/config.yml`. Detection settings reload with `/sax reload`; engine settings need `/sax apply` (or auto-apply) and a restart.
 
 | Key | Default | Purpose |
 |---|---|---|
 | `los.enabled` · `reveal-distance` · `rehide-after-ticks` · `blocks` | `true` · `64` · `200` · valuable ores | The line-of-sight layer. |
 | `engine.mode` | `1` | Engine mode (see above); 1 whenever the line-of-sight layer is on. |
-| `engine.auto-apply` | `true` | Write engine settings on every start (`false`: only through `/sxray apply`). |
+| `engine.auto-apply` | `true` | Write engine settings on every start (`false`: only through `/sax apply`). |
 | `engine.update-radius` | `2` | Blocks revealed around a mined block. |
 | `engine.overworld.max-block-height` · `nether.max-block-height` | `64` · `128` | Highest Y that is hidden. Higher costs more CPU and traffic. |
 | `engine.<world>.hidden-blocks` · `replacement-blocks` | ores, chests, spawners... | What is hidden and what fakes are made of. |
@@ -114,17 +114,18 @@ Upgrading from 2.0.0 keeps your `config.yml`, including `engine.auto-apply: fals
 
 ## Commands
 
-**Main command:** `/sxray` (aliases `/saxray`, `/sentinelaxray`)
+**Main command:** `/sax` (aliases `/sxray`, `/saxray`, `/sentinelaxray`). Since 3.0.0 permissions are `sentinel.ax.<action>`; the old `sentinelaxray.*` names still work.
 
 | Command | Purpose | Permission |
 |---|---|---|
-| `/sxray status` | Running engine mode per world, config state, mining analysis. | `sentinelaxray.admin` |
-| `/sxray apply [--dry-run]` | Write the engine settings (or show what would change). | `sentinelaxray.admin` |
-| `/sxray reload` | Reload `config.yml`. | `sentinelaxray.admin` |
-| `/sxray stats <player>` | A player's mining statistics in the current window. | `sentinelaxray.admin` |
-| `/sxray testflag <player>` | Send a test alert (never counts). | `sentinelaxray.admin` |
+| `/sax status` | Running engine mode per world, config state, mining analysis. | `sentinel.ax.status` |
+| `/sax apply [--dry-run]` | Write the engine settings (or show what would change). | `sentinel.ax.apply` |
+| `/sax reload` | Reload `config.yml`. | `sentinel.ax.reload` |
+| `/sax version` · `help` | Version and live numbers, help. | `sentinel.ax.version` · `.help` |
+| `/sax stats <player>` | A player's mining statistics in the current window. | `sentinel.ax.stats` |
+| `/sax testflag <player>` | Send a test alert (never counts). | `sentinel.ax.testflag` |
 
-`sentinelaxray.admin` (op) includes `sentinelaxray.alerts` (op), which receives suspicious-mining alerts.
+`sentinel.ax.admin` (op) includes `sentinel.ax.alerts` (op), which receives suspicious-mining alerts.
 
 ## API
 
@@ -134,7 +135,7 @@ Upgrading from 2.0.0 keeps your `config.yml`, including `engine.auto-apply: fals
 
 | Platform | File | Supported versions | Java |
 |---|---|---|---|
-| **Paper** | `SentinelAX-ray-<version>-paper.jar` | 1.21 – 1.21.11, 26.1.1, 26.1.2, 26.2, 26.3 | 21 on 1.21.x, 25 on 26.x |
+| **Paper** | `SentinelAX-ray-<version>-paper.jar` | 1.21 – 1.21.11, 26.1.1, 26.1.2, 26.2, 26.3, 26.4, 26.4.1 (also Folia, Leaf) | 21 on 1.21.x, 25 on 26.x |
 
 The JAR is compiled against the oldest supported API (Paper 1.21); every class and method it uses was checked to exist on each supported version. Tested on real Paper 1.21, 1.21.4, 1.21.11 and 26.3 servers with ViaVersion/ViaBackwards; chunk packets received by the client were parsed to prove what it gets. Other forks, Folia and Paper before 1.21 are not supported.
 

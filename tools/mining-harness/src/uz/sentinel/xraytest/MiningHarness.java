@@ -117,7 +117,7 @@ public final class MiningHarness extends JavaPlugin implements Listener {
             results.add(m.name + " (cheat " + m.cheat + "): turns=" + m.turns + " steps=" + m.steps + " flags=" + f.size()
                     + (f.isEmpty() ? "" : " first=" + f.get(0)));
             getLogger().info("RESULT " + results.get(results.size() - 1));
-            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "sxray stats " + m.name);
+            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "sax stats " + m.name);
         }
         Bukkit.getScheduler().runTaskLater(this, this::explosions, 40);
     }
@@ -174,7 +174,7 @@ public final class MiningHarness extends JavaPlugin implements Listener {
                 List<String> f = flags.getOrDefault(n, List.of());
                 results.add(n + " (" + (n.equals("Dave") ? "TNT at hidden ore" : "TNT at random") + "): flags=" + f.size()
                         + (f.isEmpty() ? "" : " first=" + f.get(0)));
-                Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "sxray stats " + n);
+                Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "sax stats " + n);
                 getLogger().info("RESULT " + results.get(results.size() - 1));
             }
             try {

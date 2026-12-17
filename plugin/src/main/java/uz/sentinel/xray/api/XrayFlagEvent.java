@@ -32,7 +32,7 @@ public final class XrayFlagEvent extends Event {
     public @NotNull String getTypeId() { return "xray-mining"; }
     public int getConfidence() { return confidence; }
     public @NotNull String getDetail() { return detail; }
-    /** True for /sxray testflag; listeners should not punish. */
+    /** True for /sax testflag; listeners should not punish. */
     public boolean isTest() { return test; }
 
     @Override public @NotNull HandlerList getHandlers() { return HANDLERS; }

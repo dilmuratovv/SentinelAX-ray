@@ -1,11 +1,27 @@
 # SentinelAX-ray
 # 1) Paper's native anti-xray engine rewrites every chunk packet before it leaves the server, so an x-ray client
 #    never receives the real positions of hidden ores. This plugin writes the right settings into each world's
-#    paper-world.yml: run /sxray apply, then restart Paper. /sxray status shows what is really running.
+#    paper-world.yml: run /sax apply, then restart Paper. /sax status shows what is really running.
 # 2) The line-of-sight layer hides valuable ores that the engine sends (on cave walls, in ravines, above its height
 #    limit) until the player can actually see them. Works without a restart.
 # 3) Mining analysis flags players who keep choosing the way to ore they cannot see (x-ray, ore simulators / seed
 #    crackers). Alerts only; nothing is blocked or punished.
+
+# Config layout version: used to move an old file to the new layout automatically. Do not change it.
+config-version: 3
+# Extra log lines for troubleshooting (every ore the line-of-sight layer sends).
+debug: false
+
+# Messages shared by every Sentinel plugin. & colour codes; %label% is the command as typed.
+messages:
+  prefix: "&8[&bSentinelAX-ray&8]&r "
+  no-permission: "&cBuning uchun ruxsatingiz yo'q."
+  reloaded: "&aSozlamalar qayta yuklandi &7(%ms% ms)."
+  reload-failed: "&cQayta yuklab bo'lmadi: &f%error%"
+  unknown-command: "&cNoma'lum buyruq. &7/%label% help"
+  player-only: "&cBu buyruqni faqat o'yinchi ishlata oladi."
+  player-not-found: "&cO'yinchi topilmadi."
+  usage: "&7Foydalanish: &f/%label% %usage%"
 
 los:
   enabled: true
@@ -13,12 +29,11 @@ los:
   # and more than 16 blocks away, it is hidden again.
   reveal-distance: 64
   check-ticks: 3
-  max-micros-per-tick: 2000
+  max-micros-per-tick: 1000
   rehide-after-ticks: 200
   # Ores hidden by this layer (stand-in: deepslate for deepslate ores, netherrack for Nether ores, stone otherwise).
   blocks: [diamond_ore, deepslate_diamond_ore, ancient_debris, emerald_ore, deepslate_emerald_ore, gold_ore,
     deepslate_gold_ore, nether_gold_ore, lapis_ore, deepslate_lapis_ore]
-  debug: false
 
 engine:
   # 1 = hide:            hidden ores not touching air are sent as stone/deepslate/netherrack. Cheapest.
@@ -33,7 +48,7 @@ engine:
   lava-obscures: false
   use-permission: false
   # Write engine settings automatically at every start (a backup of paper-world.yml is kept; the first time it still
-  # needs one restart to take effect). Set false to only change files through /sxray apply.
+  # needs one restart to take effect). Set false to only change files through /sax apply.
   auto-apply: true
   # Ore simulators compute ore positions from the world seed and ignore obfuscation. true gives every feature a
   # random seed in NEWLY generated chunks (existing chunks keep their ores). "unchanged" leaves the setting alone.
