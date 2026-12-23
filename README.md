@@ -89,13 +89,13 @@ Flags go to the console, to staff with `sentinel.ax.alerts`, and to the `XrayFla
 1. Download `SentinelAX-ray-<version>-paper.jar` from [Releases](https://github.com/dilmuratovv/SentinelAX-ray/releases). Delete any old `SentinelXray-*.jar`.
 2. Put it in `plugins/` and start the server: the engine settings are written automatically.
 3. **Restart Paper once** — Paper reads the engine settings only at startup.
-4. `/sax status` should show `running engine-mode 3 ... config applied` for each world.
+4. `/sax status` should show `running engine-mode 1 ... config applied` for each world (the configured mode, 3 by default, when `los.enabled` is off). If it says the Paper build has no working anti-xray engine, update Paper: early 26.3 builds (seen on build 16, alpha) ship without it, and only the ores in `los.blocks` are hidden there.
 
 Upgrading from 2.0.0 keeps your `config.yml`, including `engine.auto-apply: false`; set it to `true` or run `/sax apply` and restart.
 
 ## Configuration
 
-`plugins/SentinelAX-ray/config.yml`. Detection settings reload with `/sax reload`; engine settings need `/sax apply` (or auto-apply) and a restart.
+`plugins/SentinelAX-ray/config.yml`. Detection and `los.*` settings reload with `/sax reload` (an ore added to `los.blocks`, or turning the layer on, applies to chunks sent after the reload); engine settings need `/sax apply` (or auto-apply) and a restart.
 
 | Key | Default | Purpose |
 |---|---|---|

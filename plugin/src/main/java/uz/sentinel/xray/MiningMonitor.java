@@ -203,9 +203,11 @@ final class MiningMonitor implements Listener {
     /** A valuable ore the player could not have seen: hidden by the line-of-sight layer, or touching no open space. */
     private boolean hiddenOre(Player p, World w, int x, int y, int z) {
         if (y < w.getMinHeight() || y >= w.getMaxHeight() || !w.isChunkLoaded(x >> 4, z >> 4)) return false;
-        if (!valuable.containsKey(w.getType(x, y, z))) return false;
+        Material type = w.getType(x, y, z);
+        if (!valuable.containsKey(type)) return false;
         // With the layer: ore the player was never shown (hidden in their client, or in a chunk not sent to them yet).
-        if (layer != null && layer.active()) return !layer.revealedTo(p, x, y, z);
+        // Ores the layer does not hide from this player (not in los.blocks, or bypass) are judged by open space instead.
+        if (layer != null && layer.covers(p, type)) return !layer.revealedTo(p, x, y, z);
         for (int[] f : new int[][]{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}) {
             int nx = x + f[0], ny = y + f[1], nz = z + f[2];
             if (ny < w.getMinHeight() || ny >= w.getMaxHeight()) continue;
@@ -231,8 +233,16 @@ final class MiningMonitor implements Listener {
         Material m = e.getClickedBlock().getType();
         if (!m.name().endsWith("_BED") && m != Material.RESPAWN_ANCHOR) return;
         Block b = e.getClickedBlock();
+        used(b, e.getPlayer());
+        // a bed explodes at its head, whichever half was clicked
+        if (b.getBlockData() instanceof org.bukkit.block.data.type.Bed bed && bed.getPart() == org.bukkit.block.data.type.Bed.Part.FOOT) {
+            used(b.getRelative(bed.getFacing()), e.getPlayer());
+        }
+    }
+
+    private void used(Block b, Player p) {
         long k = VeinAnalyzer.key(b.getX(), b.getY(), b.getZ());
-        bedUsers.put(k, e.getPlayer().getUniqueId());
+        bedUsers.put(k, p.getUniqueId());
         bedTimes.put(k, System.currentTimeMillis());
     }
 

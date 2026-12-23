@@ -25,7 +25,6 @@ permissions:
       sentinel.ax.stats: true
       sentinel.ax.testflag: true
       sentinel.ax.alerts: true
-      sentinel.ax.bypass: true
   sentinel.ax.help:
     default: op
   sentinel.ax.version:
@@ -44,8 +43,8 @@ permissions:
     description: Receives suspicious-mining alerts
     default: op
   sentinel.ax.bypass:
-    description: Always sees every ore (line-of-sight hiding is not applied)
-    default: op
+    description: Always sees every ore (line-of-sight hiding is not applied; give to trusted staff only)
+    default: false
   # Old names (before 3.0.0) keep working: each grants the new permission.
   sentinelaxray.admin:
     default: op
@@ -56,6 +55,6 @@ permissions:
     children:
       sentinel.ax.alerts: true
   sentinelaxray.bypass:
-    default: op
+    default: false
     children:
       sentinel.ax.bypass: true

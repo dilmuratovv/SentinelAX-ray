@@ -25,8 +25,8 @@ final class OreView {
     final Set<Long> standIns = ConcurrentHashMap.newKeySet();
     final ConcurrentLinkedQueue<long[]> fresh = new ConcurrentLinkedQueue<>();
     final ConcurrentLinkedQueue<long[]> resend = new ConcurrentLinkedQueue<>();
-    /** Main thread only: when each revealed ore was last in sight. */
-    final Map<Long, Long> lastSeen = new java.util.HashMap<>();
+    /** When each revealed ore was last in sight; dropped with its chunk. */
+    final Map<Long, Long> lastSeen = new ConcurrentHashMap<>();
 
     /** Main thread only: where the last scan of hidden / revealed ores stopped. */
     int scanCursor, rehideCursor;
@@ -64,7 +64,7 @@ final class OreView {
 
     synchronized void hide(long key) {
         add(hidden, key);
-        remove(revealed, key);
+        if (remove(revealed, key)) lastSeen.remove(key);
         remove(sealed, key);
         add(open, key);
     }
@@ -110,7 +110,9 @@ final class OreView {
 
     /** A chunk was (re)sent: what is sealed in it and along the edges of the chunks around it is judged again. */
     synchronized void dropChunk(long chunk) {
-        hidden.remove(chunk); revealed.remove(chunk); sealed.remove(chunk); open.remove(chunk);
+        Set<Long> shown = revealed.remove(chunk);
+        if (shown != null) lastSeen.keySet().removeAll(shown);
+        hidden.remove(chunk); sealed.remove(chunk); open.remove(chunk);
         if (sealed.isEmpty()) return;
         int cx = (int) (chunk >> 32), cz = (int) chunk;
         // only the blocks of the neighbouring chunks that touch this one can have changed neighbours

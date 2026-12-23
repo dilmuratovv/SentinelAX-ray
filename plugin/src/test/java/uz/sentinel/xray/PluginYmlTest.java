@@ -36,7 +36,19 @@ class PluginYmlTest {
         assertTrue(y.getBoolean("permissions/sentinelaxray.admin/children/sentinel.ax.admin"), "sentinelaxray.admin");
         assertTrue(y.getBoolean("permissions/sentinelaxray.alerts/children/sentinel.ax.alerts"), "sentinelaxray.alerts");
         assertTrue(y.getBoolean("permissions/sentinelaxray.bypass/children/sentinel.ax.bypass"), "sentinelaxray.bypass");
+    }
 
+    /** Seeing every ore is an advantage in the game: nobody has it (op, admin, old name) unless it is given. */
+    @Test
+    void bypassIsNeverIncluded() {
+        YamlConfiguration y = load("plugin.yml", '/');
+        for (String name : new String[] {"sentinel.ax.bypass", "sentinelaxray.bypass"}) {
+            assertEquals("false", String.valueOf(y.get("permissions/" + name + "/default")), name);
+        }
+        for (String name : y.getConfigurationSection("permissions").getKeys(false)) {
+            if (name.equals("sentinelaxray.bypass")) continue;
+            org.junit.jupiter.api.Assertions.assertFalse(y.contains("permissions/" + name + "/children/sentinel.ax.bypass"), name);
+        }
     }
 
     @Test

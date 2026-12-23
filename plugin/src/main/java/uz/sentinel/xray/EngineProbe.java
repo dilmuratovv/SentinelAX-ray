@@ -8,7 +8,10 @@ import org.bukkit.World;
 
 /** Reads what Paper's anti-xray engine is really doing in a running world, and where its config file lives. */
 public final class EngineProbe {
-    /** Running state: {@code mode} 0 = off, -1 = unknown. */
+    /** Early 26.x builds ship the engine's classes, but their server never calls them: no setting can turn it on. */
+    static final int MISSING = -2;
+
+    /** Running state: {@code mode} 0 = off, -1 = unknown, {@link #MISSING} = this Paper build has no engine. */
     public record Running(int mode, int maxBlockHeight, String detail) {
         public boolean active() { return mode > 0; }
     }
@@ -34,7 +37,10 @@ public final class EngineProbe {
     public static Running running(World world) {
         try {
             Object handle = world.getClass().getMethod("getHandle").invoke(world);
-            Object controller = findField(handle.getClass(), "chunkPacketBlockController").get(handle);
+            Field engine = engineField(handle.getClass());
+            if (engine == null) return new Running(MISSING, -1, "nothing");
+            engine.setAccessible(true);
+            Object controller = engine.get(handle);
             String type = controller.getClass().getSimpleName();
             if (!type.contains("AntiXray")) return new Running(0, 0, "off");
             Object mode = field(controller, "engineMode");
@@ -44,6 +50,16 @@ public final class EngineProbe {
         } catch (ReflectiveOperationException | RuntimeException e) {
             return new Running(-1, -1, "unknown (" + e.getClass().getSimpleName() + ")");
         }
+    }
+
+    /** The world's engine, found by its type so that a renamed field is not taken for a missing engine. */
+    static Field engineField(Class<?> level) {
+        for (Class<?> c = level; c != null; c = c.getSuperclass()) {
+            for (Field f : c.getDeclaredFields()) {
+                if (f.getType().getSimpleName().equals("ChunkPacketBlockController")) return f;
+            }
+        }
+        return null;
     }
 
     private static Object field(Object owner, String name) {

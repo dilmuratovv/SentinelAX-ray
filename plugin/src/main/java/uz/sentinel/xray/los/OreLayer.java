@@ -1,5 +1,6 @@
 package uz.sentinel.xray.los;
 
+import uz.sentinel.common.Sched;
 import uz.sentinel.common.chunk.ChunkFilter;
 import uz.sentinel.common.chunk.Raycaster;
 import uz.sentinel.common.chunk.WorldOccluder;
@@ -37,15 +38,15 @@ public final class OreLayer {
             "lapis_ore", "deepslate_lapis_ore");
 
     private final Plugin plugin;
-    private OreNms nms;
+    private volatile OreNms nms;
     private final Map<UUID, OreView> views = new ConcurrentHashMap<>();
     private final Map<UUID, OreGuard> guards = new ConcurrentHashMap<>();
-    private boolean[] occluding = new boolean[0];
-    private boolean enabled, debug;
-    private double revealDistance;
+    private volatile boolean[] occluding = new boolean[0];
+    private volatile boolean enabled, debug;
+    private volatile double revealDistance;
     private int checkTicks, microsPerTick;
     private long rehideTicks, tick, reveals, rehides, rays, failedInjections, sealedCount;
-    private Map<Material, Material> ores = new EnumMap<>(Material.class);
+    private volatile Map<Material, Material> ores = new EnumMap<>(Material.class);
 
     public OreLayer(Plugin plugin) { this.plugin = plugin; }
 
@@ -90,8 +91,49 @@ public final class OreLayer {
         return true;
     }
 
+    /** Applies the {@code los} section again (/sax reload): distances, the ore list, and turning the layer on or off. */
+    public void reload(ConfigurationSection c, java.util.function.Consumer<String> warn) {
+        boolean was = active();
+        Set<Material> before = ores.keySet();
+        configure(c, warn);
+        if (!enabled || ores.isEmpty()) {
+            enabled = false;
+            if (was) for (Player p : Bukkit.getOnlinePlayers()) Sched.onEntity(plugin, p, () -> release(p));
+            return;
+        }
+        if (was && before.equals(ores.keySet())) return;
+        OreNms fresh = OreNms.create(ores, warn);
+        if (fresh == null) {
+            enabled = false;
+            if (was) for (Player p : Bukkit.getOnlinePlayers()) Sched.onEntity(plugin, p, () -> release(p));
+            return;
+        }
+        nms = fresh;
+        for (OreGuard g : guards.values()) g.nms = fresh;
+        for (Player p : Bukkit.getOnlinePlayers()) Sched.onEntity(plugin, p, () -> { if (was) showUnlisted(p); else inject(p); });
+    }
+
+    /** Ores taken off the list are shown at once; new ones are hidden in every chunk sent from now on. */
+    private void showUnlisted(Player p) {
+        OreView v = views.get(p.getUniqueId());
+        if (v == null) return;
+        List<Long> all = new ArrayList<>();
+        for (Set<Long> s : v.hidden.values()) all.addAll(s);
+        World w = p.getWorld();
+        for (long k : all) {
+            int x = Reflect.keyX(k), y = Reflect.keyY(k), z = Reflect.keyZ(k);
+            if (w.isChunkLoaded(x >> 4, z >> 4) && !ores.containsKey(w.getType(x, y, z))) sendReal(p, v, k, false);
+        }
+    }
+
     public boolean active() { return enabled && nms != null; }
-    public boolean tracks(Material m) { return ores.containsKey(m); }
+
+    /** True when this layer decides whether the player sees ore of this kind (not for bypass and unlisted ores). */
+    public boolean covers(Player p, Material ore) {
+        if (!active() || !ores.containsKey(ore) || !guards.containsKey(p.getUniqueId())) return false;
+        OreView v = views.get(p.getUniqueId());
+        return v != null && !v.bypass;
+    }
 
     // ------------------------------------------------------------------ connections
 
@@ -121,15 +163,18 @@ public final class OreLayer {
 
     /** Plugin disable: give every player the real ores back, then leave their connections. */
     public void releaseAll() {
-        for (Player p : Bukkit.getOnlinePlayers()) {
-            OreView v = views.get(p.getUniqueId());
-            if (v == null) continue;
+        for (Player p : Bukkit.getOnlinePlayers()) release(p);
+    }
+
+    private void release(Player p) {
+        OreView v = views.get(p.getUniqueId());
+        if (v != null) {
             v.bypass = true;
             List<Long> all = new ArrayList<>();
             for (Set<Long> s : v.hidden.values()) all.addAll(s);
             for (long k : all) sendReal(p, v, k, false);
         }
-        for (Player p : Bukkit.getOnlinePlayers()) remove(p);
+        remove(p);
     }
 
     private void refresh(Player p, OreView v) {
@@ -276,7 +321,7 @@ public final class OreLayer {
 
     private void consider(Player p, OreView v, long key) {
         int s = sight(p, Reflect.keyX(key), Reflect.keyY(key), Reflect.keyZ(key));
-        if (s > 0) { sendReal(p, v, key, true); v.lastSeen.put(key, tick); }
+        if (s > 0) { sendReal(p, v, key, true); if (v.isRevealed(key)) v.lastSeen.put(key, tick); }
         else if (s < 0) { v.seal(key); sealedCount++; }
     }
 

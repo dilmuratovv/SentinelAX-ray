@@ -19,7 +19,8 @@ final class OreGuard extends ChannelOutboundHandlerAdapter {
     static final String NAME = "sentinel_axray";
 
     private final OreView view;
-    private final OreNms nms;
+    /** Replaced when a reload changes the ore list. */
+    volatile OreNms nms;
     volatile long rewritten, dropped;
     /** Where chunk packets that are left alone are reported (set by the plugin). */
     static volatile java.util.function.Consumer<String> warn = s -> { };

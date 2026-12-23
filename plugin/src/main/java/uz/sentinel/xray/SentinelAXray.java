@@ -54,10 +54,7 @@ public final class SentinelAXray extends JavaPlugin {
             Sched.globalTimer(this, () -> layer.tick(++ticks), 1L, 1L);
         }
         Sched.globalTimer(this, monitor::cleanup, 20L * 300, 20L * 300);
-        new SentinelCommand(this, "ax", msg, this::reloadSettings, () -> java.util.Map.of(
-                "Ko'rish chizig'i qatlami", layer.active() ? "yoqilgan" : "o'chiq",
-                "Kuzatilayotgan o'yinchilar", monitor.tracked(),
-                "Flaglar", monitor.flags()))
+        new SentinelCommand(this, "ax", msg, this::reload, this::stats)
                 .sub("status", "status", "status", "engine va qatlam holati", (s, l, a) -> status(s))
                 .sub("apply", "apply", "apply [--dry-run]", "paper-world.yml ga sozlamalarni yozish",
                         (s, l, a) -> applyAll(a.length > 0 && a[0].equalsIgnoreCase("--dry-run")).forEach(line -> msg.raw(s, "&7" + line)),
@@ -84,8 +81,9 @@ public final class SentinelAXray extends JavaPlugin {
             else getLogger().info(line);
         }
         if (!pending.isEmpty()) {
-            getLogger().warning("Ores are still sent to x-ray clients. "
-                    + (getConfig().getBoolean("engine.auto-apply", true) ? "Restart Paper once to activate the engine."
+            boolean noEngine = pending.stream().anyMatch(l -> l.contains(NO_ENGINE));
+            getLogger().warning((layer.active() ? "Ores outside los.blocks are" : "Ores are") + " still sent to x-ray clients. "
+                    + (noEngine ? "Update Paper; a restart alone does not help." : getConfig().getBoolean("engine.auto-apply", true) ? "Restart Paper once to activate the engine."
                     : "Run /sax apply, then restart Paper."));
             getServer().getPluginManager().registerEvents(new org.bukkit.event.Listener() {
                 @org.bukkit.event.EventHandler public void join(org.bukkit.event.player.PlayerJoinEvent e) {
@@ -166,8 +164,10 @@ public final class SentinelAXray extends JavaPlugin {
     /** Worlds whose engine is not running as configured, as status lines (shown to admins on join). */
     private final List<String> pending = new ArrayList<>();
 
+    static final String NO_ENGINE = "this Paper build has no working anti-xray engine, update Paper to a stable build";
+
     static boolean needsAction(String statusLine) {
-        return statusLine.contains("not applied") || statusLine.contains("restart Paper") || statusLine.contains("unreadable");
+        return statusLine.contains(NO_ENGINE) || statusLine.contains("not applied") || statusLine.contains("restart Paper") || statusLine.contains("unreadable");
     }
 
     private void reloadSettings() {
@@ -179,6 +179,20 @@ public final class SentinelAXray extends JavaPlugin {
         }
         ConfigurationSection d = getConfig().getConfigurationSection("detection");
         monitor.configure(d == null ? new YamlConfiguration() : d, getLogger()::warning);
+    }
+
+    private void reload() {
+        reloadSettings();
+        ConfigurationSection los = getConfig().getConfigurationSection("los");
+        layer.reload(los == null ? new YamlConfiguration() : los, getLogger()::warning);
+    }
+
+    private java.util.Map<String, Object> stats() {
+        java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("Ko'rish chizig'i qatlami", layer.active() ? "yoqilgan" : "o'chiq");
+        out.put("Kuzatilayotgan o'yinchilar", monitor.tracked());
+        out.put("Flaglar", monitor.flags());
+        return out;
     }
 
     static boolean eligible(World w) {
@@ -222,7 +236,8 @@ public final class SentinelAXray extends JavaPlugin {
             Path path = EngineProbe.configFile(w);
             boolean ok = WorldConfigWriter.matches(path, want, featureSeeds());
             boolean live = run.mode() == want.mode() && (run.maxBlockHeight() < 0 || run.maxBlockHeight() == want.maxBlockHeight());
-            file = !ok ? "config not applied (/sax apply)"
+            file = run.mode() == EngineProbe.MISSING ? NO_ENGINE
+                    : !ok ? "config not applied (/sax apply)"
                     : run.mode() < 0 ? "config applied (running engine could not be read on this Paper build)"
                     : live ? "config applied" : "config applied, restart Paper to activate";
         } catch (IOException | InvalidConfigurationException | RuntimeException e) {
@@ -238,7 +253,8 @@ public final class SentinelAXray extends JavaPlugin {
         for (World w : getServer().getWorlds()) {
             if (!eligible(w)) continue;
             EngineProbe.Running run = EngineProbe.running(w);
-            parts.add(w.getName() + "=" + (run.active() ? "mode " + run.mode() : run.mode() == 0 ? "off" : "unknown"));
+            parts.add(w.getName() + "=" + (run.active() ? "mode " + run.mode() : run.mode() == 0 ? "off"
+                    : run.mode() == EngineProbe.MISSING ? "no engine in this Paper build" : "unknown"));
         }
         return String.join(", ", parts) + "; " + layer.status() + "; mining analysis " + (monitor.enabled() ? "on" : "off")
                 + " (" + monitor.flags() + " flags)";
